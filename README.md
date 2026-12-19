@@ -1,1 +1,47 @@
-# trip-book
+# Trip book
+
+A personal travel planner for phone and desktop. Plain HTML, CSS and JavaScript: no build step, no dependencies.
+
+- **Plan**: day-by-day itinerary, a "Next up" card while travelling, lunch and dinner slots with restaurant ideas, and "Add activity" for each day.
+- **Timeline**: each day as a Gantt-style chart, with the buffer between bookings and flags for tight or overlapping connections. Minimum buffers are set in Settings.
+- **Bookings**: flights, trains, hotels, car rentals and more, on boarding-pass style cards with confirmation numbers you can copy.
+- **Packing**: a checklist built from ready-made lists, or from your own saved lists.
+- **Import**: a JSON file, or a prompt you can give any AI to turn confirmation emails into that file.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | Page shell and all CSS |
+| `logic.js` | Pure logic (dates, itinerary, timeline, buffers, import, prompts). No DOM. Loaded as `window.TB` in the page, `require()`d by the tests |
+| `app.js` | Screens, storage and events |
+| `tests/logic.test.js` | Unit tests for `logic.js` |
+| `tests/e2e.js` | Browser test in Playwright: drives the whole app, locally and with a fake Claude runtime |
+
+## Two ways it runs
+
+**Inside Claude (as an artifact).** Data is saved to the artifact's database in your Claude account and syncs between devices. Gmail import, and restaurant ideas from Claude with a web search, are available.
+
+**Anywhere else (for example GitHub Pages).** When `window.claude` is missing, the app saves to this browser's `localStorage` (key `tripbook:v1`). Gmail import and Claude restaurant ideas are hidden. The Google Maps search for restaurants, file import and the AI prompt still work. Use **Settings → Copy a backup** to move data between browsers.
+
+### Publish on GitHub Pages
+
+Repository **Settings → Pages → Build and deployment → Deploy from a branch**, choose `main` and `/ (root)`. The app is then at `https://<user>.github.io/<repo>/`. On the phone, open it and use **Add to Home Screen**.
+
+> Data saved on GitHub Pages stays in that phone's browser only. It is not shared with the Claude artifact's data. Copy a backup from one and import it into the other.
+
+## Tests
+
+```bash
+node --test tests/logic.test.js
+```
+
+```bash
+npm install playwright && node tests/e2e.js
+```
+
+`tests/e2e.js` takes optional `FONTS_DIR` (a folder of Barlow `.woff2` files) and `SHOTS_DIR` (where screenshots go, default `tests/shots`).
+
+## Data format
+
+Dates are `YYYY-MM-DD` and times `YYYY-MM-DDTHH:MM`, in local time at that place (no time-zone conversion). The import format is shown in full under **Import → Prompt for any AI**.
