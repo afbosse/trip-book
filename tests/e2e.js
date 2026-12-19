@@ -238,18 +238,48 @@ const server = http.createServer((req, res) => {
   const clothesRow = await page.textContent('[data-k="b:clothes"] small');
   ok(clothesRow === 'Adds 9 items', 'clothes list adds 9 items: ' + clothesRow);
   await page.click('[data-k="b:clothes"]');
+  await page.waitForSelector('#tp-go');
+  ok((await page.textContent('#tp-go')) === 'Add 9 items', 'tapping a list opens a picker with every item ticked');
+  await page.click('[data-a=tpall]:not([data-on])');
+  ok((await page.textContent('#tp-go')) === 'Nothing ticked' && await page.isDisabled('#tp-go'), 'Untick all disables the add button');
+  await page.click('.tp-cb >> nth=0');
+  ok((await page.textContent('#tp-go')) === 'Add 1 item', 'ticking one item adds one');
+  await page.click('[data-a=tpall][data-on]');
+  ok((await page.textContent('#tp-go')) === 'Add 9 items', 'Tick all brings back all 9');
+  await page.click('#tp-go');
   await page.waitForSelector('.pk');
   const under = await page.textContent('.pk >> text=Underwear');
   ok(/× 5/.test(under), 'underwear quantity follows the 5-day trip: ' + under);
   await page.click('[data-a=pktpl]');
   ok((await page.textContent('[data-k="b:clothes"] small')) === 'Already on your list', 'applying a list twice adds nothing');
   await page.click('[data-k="b:essentials"]');
+  await page.click('#tp-go');
   await page.fill('#pk-text', 'Umbrella x2');
   await page.selectOption('#pk-cat', 'Other');
   await page.press('#pk-text', 'Enter');
   await settle();
   ok(await page.inputValue('#pk-text') === '', 'add box clears after Enter');
   ok(await page.locator('.pk >> text=Umbrella').count() === 1, 'typed item added');
+  // edit an item
+  await page.click('[data-a=pkedit][aria-label="Edit Umbrella"]');
+  ok(await page.inputValue('#pe-qty') === '2' && await page.inputValue('#pe-text') === 'Umbrella', 'Edit opens with the item and quantity');
+  await page.fill('#pe-qty', '3');
+  await page.click('#f-pkedit button[type=submit]');
+  await settle();
+  ok(/× 3/.test(await page.textContent('.pk >> text=Umbrella')), 'editing the quantity saves');
+  // add per day: 2 a day over the 5-day trip
+  await page.click('[data-a=pkday]');
+  ok((await page.textContent('#pd-sum')).includes('1 per day × 5 days = 5'), 'per-day summary follows the trip length');
+  await page.fill('#pd-text', 'Phone chargers');
+  await page.fill('#pd-n', '2');
+  ok((await page.textContent('#pd-sum')).includes('2 per day × 5 days = 10'), 'per-day summary updates as you type');
+  await page.click('#f-perday button[type=submit]');
+  await settle();
+  ok(/× 10/.test(await page.textContent('.pk >> text=Phone chargers')), 'per-day item gets quantity 10');
+  await page.click('[data-a=pkedit][aria-label="Edit Phone chargers"]');
+  await page.click('[data-a=pkdeledit]');
+  await settle();
+  ok(await page.locator('.pk >> text=Phone chargers').count() === 0, 'Delete in the edit dialog removes the item');
   // type part of a word, let another render happen, check the text survives
   await page.fill('#pk-text', 'Half typ');
   await page.click('.pk label >> nth=0');

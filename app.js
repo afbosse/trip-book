@@ -467,10 +467,10 @@
         <div class="meter" role="progressbar" aria-label="Packed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
       </div>
       <div class="pk-add"><input id="pk-text" data-keep placeholder="Add an item, e.g. Socks x5" aria-label="New item" autocomplete="off" enterkeyhint="done"><select id="pk-cat" data-keep aria-label="Category">${opts}</select><button class="pri" data-a="pkadd">Add</button></div>
-      <div class="tools"><button class="sm" data-a="pktpl">Add from a list</button>${pack.length ? '<button class="sm" data-a="pksave">Save as list</button>' : ''}${done ? '<button class="sm" data-a="pkreset">Untick all</button>' : ''}</div>
+      <div class="tools"><button class="sm" data-a="pkday">Add per day</button><button class="sm" data-a="pktpl">Add from a list</button>${pack.length ? '<button class="sm" data-a="pksave">Save as list</button>' : ''}${done ? '<button class="sm" data-a="pkreset">Untick all</button>' : ''}</div>
       ${pack.length ? cats.map(c => {
         const list = pack.filter(p => p.cat === c);
-        return `<section class="pg"><h3>${c}<small>${list.filter(p => p.done).length}/${list.length}</small></h3>${list.map(p => `<div class="pk${p.done ? ' done' : ''}"><label><input type="checkbox" id="pk-${esc(p.id)}" data-pk="${esc(p.id)}"${p.done ? ' checked' : ''}><span>${esc(p.text)}${p.qty > 1 ? ` <i>× ${p.qty}</i>` : ''}</span></label><button class="x" data-a="pkdel" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.text)}">×</button></div>`).join('')}</section>`;
+        return `<section class="pg"><h3>${c}<small>${list.filter(p => p.done).length}/${list.length}</small></h3>${list.map(p => `<div class="pk${p.done ? ' done' : ''}"><label><input type="checkbox" id="pk-${esc(p.id)}" data-pk="${esc(p.id)}"${p.done ? ' checked' : ''}><span>${esc(p.text)}${p.qty > 1 ? ` <i>× ${p.qty}</i>` : ''}</span></label><button class="lnk" data-a="pkedit" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.text)}">Edit</button><button class="x" data-a="pkdel" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.text)}">×</button></div>`).join('')}</section>`;
       }).join('') : '<p class="note">Your list is empty. Start from a ready-made list (essentials, clothes sized to the trip, toiletries…) or type items above.</p>'}`;
   }
 
@@ -749,6 +749,41 @@
     inp.value = '';
     inp.focus();
   }
+  function pdSum() {
+    const box = $('#pd-sum'), inp = $('#pd-n');
+    if (!box || !inp) return;
+    const days = T.tripDays(S.trips.get(st.route.id));
+    const n = Math.round(Number(inp.value));
+    if (!Number.isFinite(n) || n < 1) { box.textContent = 'Enter at least 1 per day.'; return; }
+    box.textContent = days ? n + ' per day × ' + days + (days === 1 ? ' day' : ' days') + ' = ' + Math.min(n * days, 99) + ' to pack' : 'This trip has no dates yet, so the quantity will be ' + n + '.';
+  }
+  function openPerDay() {
+    const pre = $('#pk-text') ? T.parsePackInput($('#pk-text').value).text : '';
+    const cat = $('#pk-cat') ? $('#pk-cat').value : 'Other';
+    edit = { kind: 'perday', id: '' };
+    openDlg(`<form id="f-perday" class="form" novalidate>${head('Add per day')}<p class="hint">The quantity is worked out from the trip length.</p>
+      <label>Item<input id="pd-text" value="${esc(pre)}" placeholder="e.g. Socks" autocomplete="off"></label>
+      <div class="two"><label>How many per day<input type="number" inputmode="numeric" min="1" max="20" id="pd-n" value="1"></label><label>Category<select id="pd-cat">${T.PACK_CATS.map(c => `<option${c === cat ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
+      <p class="hint" id="pd-sum" aria-live="polite"></p>
+      <p class="err" id="pd-err" role="alert"></p>
+      <div class="acts"><span class="sp"></span><button type="button" class="sm" data-a="close">Cancel</button><button class="pri" type="submit">Add</button></div></form>`, 'Add per day');
+    pdSum();
+    setTimeout(() => { const e = $(pre ? '#pd-n' : '#pd-text'); if (e) { e.focus(); if (pre && e.select) e.select(); } }, 50);
+  }
+  function savePerDay(ev) {
+    ev.preventDefault();
+    const text = $('#pd-text').value.trim().slice(0, 120);
+    const n = Math.round(Number($('#pd-n').value));
+    const err = m => { $('#pd-err').textContent = m; };
+    if (!text) return err('Name the item.');
+    if (!Number.isFinite(n) || n < 1 || n > 20) return err('Enter a number from 1 to 20 per day.');
+    const days = T.tripDays(S.trips.get(st.route.id));
+    const qty = Math.min(days ? n * days : n, 99);
+    const inp = $('#pk-text'); if (inp) inp.value = '';
+    store.put('packing', uid('p'), { tripId: st.route.id, text, cat: $('#pd-cat').value, qty: qty > 1 ? qty : 0, done: false, order: Date.now() });
+    closeDlg();
+    toast('Added ' + text + (qty > 1 ? ' × ' + qty : ''));
+  }
   function openTemplates() {
     const trip = S.trips.get(st.route.id);
     const pack = tripPack(st.route.id);
@@ -761,14 +796,53 @@
       ${T.TEMPLATES.map(t => row(t, 'b:' + t.id, false)).join('')}
       ${saved.length ? '<h3 class="gh3">Your lists</h3>' + saved.map(t => row(t, 's:' + t.id, true)).join('') : ''}`, 'Add from a list');
   }
-  function applyTpl(key) {
+  let tplPick = null;
+  function openTplPick(key) {
     const tpl = key.startsWith('b:') ? T.TEMPLATES.find(t => 'b:' + t.id === key) : S.templates.get(key.slice(2));
     if (!tpl) return;
     const add = T.applyTemplate(tripPack(st.route.id), tpl, S.trips.get(st.route.id));
+    if (!add.length) return;
+    tplPick = add;
+    openDlg(`${head(esc(tpl.name))}<p class="hint">Untick anything you don't want to add.</p>
+      <div class="acts"><button class="lnk" data-a="tpall" data-on="1">Tick all</button><button class="lnk" data-a="tpall">Untick all</button></div>
+      <div class="gm-list">${add.map((p, k) => `<label class="gm-row"><input type="checkbox" class="tp-cb" value="${k}" checked><span><b>${esc(p.text)}${p.qty > 1 ? ` <span class="mut">× ${p.qty}</span>` : ''}</b><small>${esc(p.cat)}</small></span></label>`).join('')}</div>
+      <div class="acts"><button class="sm" data-a="pktpl">Back</button><span class="sp"></span><button class="pri" id="tp-go" data-a="pktpldo">Add ${add.length} ${add.length === 1 ? 'item' : 'items'}</button></div>`, tpl.name);
+  }
+  function tpCount() {
+    const n = $$('.tp-cb', dlgIn).filter(c => c.checked).length;
+    const b = $('#tp-go');
+    if (b) { b.disabled = !n; b.textContent = n ? 'Add ' + n + (n === 1 ? ' item' : ' items') : 'Nothing ticked'; }
+  }
+  function applyPicked() {
+    const add = $$('.tp-cb', dlgIn).filter(c => c.checked).map(c => tplPick && tplPick[+c.value]).filter(Boolean);
+    if (!add.length) { toast('Nothing ticked'); return; }
     const base = Date.now();
     pool(add.map((p, k) => () => store.put('packing', uid('p'), { tripId: st.route.id, text: p.text, cat: p.cat, qty: p.qty, done: false, order: base + k })), 4);
     closeDlg();
     toast('Added ' + add.length + (add.length === 1 ? ' item' : ' items'));
+  }
+  function openPackEdit(id) {
+    const p = S.packing.get(id);
+    if (!p) return;
+    edit = { kind: 'pack', id };
+    openDlg(`<form id="f-pkedit" class="form" novalidate>${head('Edit item')}
+      <label>Item<input id="pe-text" value="${esc(p.text)}" autocomplete="off"></label>
+      <div class="two"><label>Quantity<input type="number" inputmode="numeric" min="1" max="99" id="pe-qty" value="${p.qty > 1 ? p.qty : 1}"></label><label>Category<select id="pe-cat">${T.PACK_CATS.map(c => `<option${c === p.cat ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
+      <p class="err" id="pe-err" role="alert"></p>
+      <div class="acts"><button type="button" class="danger" data-a="pkdeledit">Delete</button><span class="sp"></span><button type="button" class="sm" data-a="close">Cancel</button><button class="pri" type="submit">Save</button></div></form>`, 'Edit item');
+  }
+  function savePackEdit(ev) {
+    ev.preventDefault();
+    const p = S.packing.get(edit && edit.id);
+    if (!p) { closeDlg(); return; }
+    const text = $('#pe-text').value.trim().slice(0, 120);
+    const q = Math.round(Number($('#pe-qty').value));
+    const err = m => { $('#pe-err').textContent = m; };
+    if (!text) return err('Name the item.');
+    if (!Number.isFinite(q) || q < 1 || q > 99) return err('Enter a quantity from 1 to 99.');
+    store.put('packing', p.id, Object.assign({}, p, { text, cat: $('#pe-cat').value, qty: q > 1 ? q : 0 }));
+    closeDlg();
+    toast('Saved');
   }
   function openSaveTpl() {
     const trip = S.trips.get(st.route.id);
@@ -1114,7 +1188,12 @@
     pkdel: b => { const p = S.packing.get(b.dataset.id); if (p) removeWithUndo([['packing', p]], 'Removed ' + p.text); },
     pkreset: () => { const list = tripPack(st.route.id).filter(p => p.done); pool(list.map(p => () => store.put('packing', p.id, Object.assign({}, p, { done: false }))), 4); },
     pktpl: () => openTemplates(),
-    pktplapply: b => applyTpl(b.dataset.k),
+    pkday: () => openPerDay(),
+    pktplapply: b => openTplPick(b.dataset.k),
+    pktpldo: () => applyPicked(),
+    tpall: b => { $$('.tp-cb', dlgIn).forEach(c => { c.checked = !!b.dataset.on; }); tpCount(); },
+    pkedit: b => openPackEdit(b.dataset.id),
+    pkdeledit: () => { const p = S.packing.get(edit && edit.id); if (!p) return; closeDlg(); removeWithUndo([['packing', p]], 'Removed ' + p.text); },
     pktpldel: b => { const t = S.templates.get(b.dataset.id); if (!t) return; closeDlg(); removeWithUndo([['templates', t]], 'Deleted list ' + t.name); },
     pksave: () => openSaveTpl(),
   };
@@ -1131,6 +1210,7 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.matches('[data-pk]')) { const p = S.packing.get(t.dataset.pk); if (p) store.put('packing', p.id, Object.assign({}, p, { done: t.checked })); }
+    else if (t.matches('.tp-cb')) tpCount();
     else if (t.id === 'it-type') typeUI();
     else if (t.matches('.gm-cb')) {
       if (t.checked && imp.sel.size >= 10) { t.checked = false; toast('Up to 10 emails at a time'); return; }
@@ -1150,6 +1230,8 @@
     if (e.target.id === 'f-item') saveItem(e);
     else if (e.target.id === 'f-trip') saveTrip(e);
     else if (e.target.id === 'f-tpl') saveTpl(e);
+    else if (e.target.id === 'f-pkedit') savePackEdit(e);
+    else if (e.target.id === 'f-perday') savePerDay(e);
     else if (e.target.id === 'f-ideas') { e.preventDefault(); askIdeas(false); }
     else if (e.target.id === 'f-buf') {
       e.preventDefault();
@@ -1161,6 +1243,7 @@
     else e.preventDefault();
   });
   document.addEventListener('input', e => {
+    if (e.target.id === 'pd-n') pdSum();
     if (e.target.id === 'id-near') { const a = $('#id-maps'); if (a) a.href = T.mapsUrl('restaurants near ' + e.target.value.trim()); }
   });
   document.addEventListener('keydown', e => {
