@@ -14,19 +14,25 @@ fs.mkdirSync(OUT, { recursive: true });
 const fails = [];
 const ok = (cond, msg) => { if (!cond) fails.push(msg); console.log((cond ? 'PASS ' : 'FAIL ') + msg); };
 
+// The offline tests change what the server does: a different page title, a slow answer, or none at all.
+const srv = { titleSuffix: '', delayMs: 0, hits: 0 };
 const server = http.createServer((req, res) => {
   const p = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html');
   if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
   const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(p)] || 'application/octet-stream';
-  res.writeHead(200, { 'content-type': type });
-  fs.createReadStream(p).pipe(res);
+  srv.hits++;
+  setTimeout(() => {
+    res.writeHead(200, { 'content-type': type });
+    if (srv.titleSuffix && p.endsWith('index.html')) return res.end(fs.readFileSync(p, 'utf8').replace('<title>Trip book</title>', '<title>Trip book' + srv.titleSuffix + '</title>'));
+    fs.createReadStream(p).pipe(res);
+  }, srv.delayMs);
 });
 
 (async () => {
   await new Promise(r => server.listen(0, r));
   const base = 'http://127.0.0.1:' + server.address().port + '/index.html';
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
@@ -364,7 +370,7 @@ const server = http.createServer((req, res) => {
 
   // ---------- inside Claude (fake runtime): restaurant ideas ----------
   {
-    const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
+    const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, serviceWorkers: 'block' });
     const p2 = await ctx2.newPage();
     p2.on('pageerror', e => errors.push('claude-mode pageerror: ' + e.message));
     p2.on('console', m => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)/.test(m.text())) errors.push('claude-mode console: ' + m.text()); });
@@ -527,6 +533,76 @@ const server = http.createServer((req, res) => {
     await s2();
     ok(await p2.evaluate(() => Object.keys(window.__data.ideas).length) === 0, 'deleting the trip removes its saved ideas');
     await ctx2.close();
+  }
+
+  // ---------- offline copy (service worker) ----------
+  {
+    // every local file the page loads must be in the saved list
+    const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+    const core = [...sw.match(/const CORE = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const used = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map(m => m[1]);
+    const missing = used.filter(u => !core.includes(u));
+    ok(missing.length === 0 && core.includes('./') && core.includes('index.html'), 'sw.js saves every file the page loads' + (missing.length ? ': missing ' + missing : ''));
+    ok(core.every(f => f === './' || fs.existsSync(path.join(ROOT, f))), 'every file in the saved list exists');
+
+    const octx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
+    const op = await octx.newPage();
+    const oerrs = [];
+    op.on('pageerror', e => oerrs.push('pageerror: ' + e.message));
+    op.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) oerrs.push('console: ' + m.text()); });
+    const titleOf = () => op.title();
+    await op.goto(base);
+    await op.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await op.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 });
+    const cached = await op.evaluate(async () => (await (await caches.open('tripbook-v1')).keys()).map(r => new URL(r.url).pathname.split('/').pop() || './'));
+    ok(['index.html', 'logic.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'].every(f => cached.includes(f)), 'the app files are saved after the first visit: ' + cached.join(','));
+    // make a trip while online
+    await op.click('[data-a=newtrip] >> nth=0');
+    await op.fill('#tr-name', 'Offline test');
+    await op.fill('#tr-dest', 'Lisbon');
+    await op.fill('#tr-start', today); await op.fill('#tr-end', T.addDays(today, 2));
+    await op.click('#f-trip button[type=submit]');
+    await op.waitForSelector('.band h1');
+    // airplane mode
+    await octx.setOffline(true);
+    await op.goto(base);
+    await op.waitForSelector('.hero');
+    ok((await op.textContent('.hero-n')).includes('Offline test'), 'offline: the app opens and shows your saved trip');
+    await op.goto(base + '#trip-' + (await op.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('tripbook:v1')).trips)[0])));
+    await op.reload();
+    await op.waitForSelector('.band h1');
+    ok(await op.textContent('.band h1') === 'Offline test', 'offline: reloading a trip page works');
+    await op.click('#tab-packing');
+    await op.click('[data-a=pktpl]');
+    ok(await op.locator('[data-k="b:clothes"]').count() === 1, 'offline: packing lists still open');
+    await op.click('dialog [data-a=close]');
+    ok(oerrs.length === 0, 'offline: no script errors' + (oerrs.length ? ': ' + oerrs.join(' | ') : ''));
+    await octx.setOffline(false);
+
+    // a new version shows up on the next online open (the saved copy does not hold it back)
+    srv.titleSuffix = ' v2';
+    await op.goto(base);
+    await op.waitForSelector('.band, .hero, .empty');
+    ok(await titleOf() === 'Trip book v2', 'online: a new version loads instead of the saved copy');
+    // and the new version is what's saved for next time
+    await octx.setOffline(true);
+    await op.goto(base);
+    await op.waitForSelector('.hero');
+    ok(await titleOf() === 'Trip book v2', 'offline afterwards: the saved copy is the newest one');
+    await octx.setOffline(false);
+    srv.titleSuffix = '';
+
+    // a very slow connection falls back to the saved copy after about 3 seconds
+    srv.delayMs = 9000;
+    const t0 = Date.now();
+    await op.goto(base, { waitUntil: 'commit', timeout: 20000 });
+    await op.waitForSelector('.hero', { timeout: 20000 });
+    const took = Date.now() - t0;
+    ok(took >= 2500 && took < 5000, 'slow connection: saved copy opens after about 3 s in total, not 9 s (' + took + ' ms)');
+    srv.delayMs = 0;
+    await op.waitForTimeout(300);
+    await octx.close();
   }
 
   // ---------- home-screen install: manifest, icons, tags ----------

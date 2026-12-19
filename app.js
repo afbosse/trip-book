@@ -1287,4 +1287,9 @@
     }
   }
   if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
+
+  /* Offline copy of the app. Only outside Claude (for example GitHub Pages), where these files are ours to save. */
+  if (!window.claude && 'serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+    addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* no offline copy; the app still works online */ }); });
+  }
 }

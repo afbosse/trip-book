@@ -16,6 +16,7 @@ A personal travel planner for phone and desktop. Plain HTML, CSS and JavaScript:
 | `logic.js` | Pure logic (dates, itinerary, timeline, buffers, import, prompts). No DOM. Loaded as `window.TB` in the page, `require()`d by the tests |
 | `app.js` | Screens, storage and events |
 | `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | Home-screen install: name, full-screen mode and the orange plane icon. `icon.svg` is the source for the PNGs |
+| `sw.js` | Offline copy (service worker). Registered only outside Claude, i.e. on GitHub Pages |
 | `tests/logic.test.js` | Unit tests for `logic.js` |
 | `tests/e2e.js` | Browser test in Playwright: drives the whole app, locally and with a fake Claude runtime |
 
@@ -30,6 +31,18 @@ A personal travel planner for phone and desktop. Plain HTML, CSS and JavaScript:
 Repository **Settings → Pages → Build and deployment → Deploy from a branch**, choose `main` and `/ (root)`. The app is then at `https://<user>.github.io/<repo>/`. On the phone, open it and use **Add to Home Screen**.
 
 **Add to Home Screen** (iPhone: Safari Share → Add to Home Screen; Android: Chrome ⋮ → Add to Home screen) gives a "Trip book" icon that opens full-screen with no browser bars. A copy added before the icon existed keeps its old look: delete it and add it again.
+
+### Offline
+
+After the first visit the app opens with no connection (airplane mode, roaming without data). `sw.js` works like this:
+
+- **Online:** the files come from the network, so a new version shows up the next time you open the app. It never holds you on an old copy.
+- **Slow or no connection:** if the network hasn't answered within 3 seconds, or fails, the saved copy opens. After one timeout it stops waiting for the next 30 seconds, so a hung connection costs 3 seconds in total, not 3 per file.
+- **Fonts** are saved the first time they load.
+- Your trips live in the browser's `localStorage`, so they are there offline whatever the service worker does.
+- If you add a file the page needs, add it to `CORE` in `sw.js` and change `CACHE`. The browser test fails if a file the page loads is missing from `CORE`.
+
+Gmail import and Claude restaurant ideas need Claude, and the artifact itself needs a connection. Only this GitHub Pages copy works offline.
 
 > Data saved on GitHub Pages stays in that phone's browser only. It is not shared with the Claude artifact's data. Copy a backup from one and import it into the other.
 
