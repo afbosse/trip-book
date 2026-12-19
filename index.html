@@ -6,6 +6,13 @@
 <meta name="claude:search" content="A personal travel planner for phone and desktop. Create trips, follow a day-by-day itinerary with a next-up card and lunch and dinner slots with nearby restaurant ideas, see each day as a Gantt-style timeline that flags tight connections and shows buffer times, keep flight, hotel and car rental confirmations on boarding-pass style cards, and tick off a packing checklist built from ready-made lists. Bookings can be added by hand, imported from a JSON file, or read from email. Also called a trip organizer, travel itinerary app or packing list.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ff5a1f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trip book">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">
@@ -89,7 +96,7 @@ details.past .list{margin-top:8px}
 .fab svg{width:24px;height:24px}
 
 /* tabs */
-.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
 .tabrow{display:flex}
 .tabs button{flex:1;min-height:50px;border:0;border-bottom:3px solid transparent;background:none;color:var(--mut);font-weight:600;font-size:16px}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--or)}
@@ -216,6 +223,8 @@ dialog::backdrop{background:rgba(8,10,12,.55)}
 #toast{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:max(86px,calc(env(safe-area-inset-bottom) + 78px));display:flex;align-items:center;gap:14px;width:max-content;max-width:calc(100% - 32px);padding:10px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:500;box-shadow:0 6px 24px rgba(0,0,0,.3)}
 #toast button{min-height:40px;padding:0 4px;border:0;background:none;color:var(--or);font-weight:700}
 @media(max-width:420px){.bar .tb{padding:0 11px}.tb.ic-only{padding:0}}
+/* full-screen app: keep scrolled content from showing behind the clock */
+body::before{content:'';position:fixed;z-index:7;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:var(--or);pointer-events:none}
 /* meal slots, activities, warnings */
 .ev.slot{border:2px dashed var(--line);padding:6px 8px;margin:4px 0;grid-template-columns:62px 36px minmax(0,1fr)}
 .ev.slot .tm,.ev.slot b{color:var(--mut)}

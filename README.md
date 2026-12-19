@@ -15,6 +15,7 @@ A personal travel planner for phone and desktop. Plain HTML, CSS and JavaScript:
 | `index.html` | Page shell and all CSS |
 | `logic.js` | Pure logic (dates, itinerary, timeline, buffers, import, prompts). No DOM. Loaded as `window.TB` in the page, `require()`d by the tests |
 | `app.js` | Screens, storage and events |
+| `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | Home-screen install: name, full-screen mode and the orange plane icon. `icon.svg` is the source for the PNGs |
 | `tests/logic.test.js` | Unit tests for `logic.js` |
 | `tests/e2e.js` | Browser test in Playwright: drives the whole app, locally and with a fake Claude runtime |
 
@@ -27,6 +28,8 @@ A personal travel planner for phone and desktop. Plain HTML, CSS and JavaScript:
 ### Publish on GitHub Pages
 
 Repository **Settings → Pages → Build and deployment → Deploy from a branch**, choose `main` and `/ (root)`. The app is then at `https://<user>.github.io/<repo>/`. On the phone, open it and use **Add to Home Screen**.
+
+**Add to Home Screen** (iPhone: Safari Share → Add to Home Screen; Android: Chrome ⋮ → Add to Home screen) gives a "Trip book" icon that opens full-screen with no browser bars. A copy added before the icon existed keeps its old look: delete it and add it again.
 
 > Data saved on GitHub Pages stays in that phone's browser only. It is not shared with the Claude artifact's data. Copy a backup from one and import it into the other.
 

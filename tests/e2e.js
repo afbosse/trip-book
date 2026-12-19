@@ -499,6 +499,23 @@ const server = http.createServer((req, res) => {
     await ctx2.close();
   }
 
+  // ---------- home-screen install: manifest, icons, tags ----------
+  {
+    const pg = await ctx.newPage();
+    await pg.goto(base);
+    const href = sel => pg.getAttribute(sel, 'href');
+    const mf = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+    ok(await href('link[rel=manifest]') === 'manifest.webmanifest' && mf.display === 'standalone' && mf.name === 'Trip book' && mf.start_url === './' && mf.scope === './', 'manifest is linked, standalone, scoped to the app folder');
+    const dim = f => { const b = fs.readFileSync(path.join(ROOT, f)); return b.slice(1, 4).toString() === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : null; };
+    for (const i of mf.icons) { const d = dim(i.src); ok(d && i.sizes === d[0] + 'x' + d[1], `manifest icon ${i.src} (${i.purpose}) is a PNG of the size it claims`); }
+    const ati = await href('link[rel=apple-touch-icon]');
+    ok(JSON.stringify(dim(ati)) === '[180,180]', 'apple-touch-icon is a 180x180 PNG');
+    ok(fs.existsSync(path.join(ROOT, await href('link[rel=icon]'))), 'favicon file exists');
+    ok(await pg.getAttribute('meta[name=apple-mobile-web-app-capable]', 'content') === 'yes' && await pg.getAttribute('meta[name=apple-mobile-web-app-title]', 'content') === 'Trip book', 'iPhone full-screen tags present');
+    for (const f of [ati, ...mf.icons.map(i => i.src), 'manifest.webmanifest']) { const r = await pg.request.get(new URL(f, base).href); ok(r.status() === 200, `served: ${f}`); }
+    await pg.close();
+  }
+
   ok(errors.length === 0, 'no script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
   server.close();
